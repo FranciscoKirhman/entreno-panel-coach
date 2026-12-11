@@ -2,6 +2,11 @@ import {actividad,graficoActividad,progreso} from './graficos.js';
 import {cargarCatalogo,revisar} from './catalogo.js';
 const appEntreno='https://franciscokirhman.github.io/entreno-beta/app/';
 let nube;
+const fragmento=new URLSearchParams(location.hash.slice(1));
+let invitacion=fragmento.get('vinculo');
+if(invitacion && !/^[A-Z2-9]{8}$/.test(invitacion)) invitacion=null;
+if(fragmento.has('vinculo')) history.replaceState(null,'',location.pathname+location.search);
+
 const revisados=new Map();
 const root=document.querySelector('#app'), notice=document.querySelector('#notice'), salir=document.querySelector('#salir');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -57,6 +62,8 @@ async function lista(){
   vista(titulo()+'<h1>Alumnos vinculados</h1><p>'+filas.length+' vínculos activos</p>'+(acceso?'<p>Cuenta Entreno · '+esc(nube.correo())+'</p>':'')+(revisados.size?'<h2>Distribución del grupo revisado</h2><p>'+revisados.size+' de '+filas.length+' alumnos · últimas sesiones disponibles por ficha abierta en esta visita.</p>'+graficoActividad(totales,esc):'')+filas.map((a,i)=>'<article class="card row"><h3>'+esc(nombre(a,i))+'</h3><button data-i="'+i+'">Revisar ficha</button></article>').join('')+(!filas.length?'<p>Entreno devolvió una lista vacía para la cuenta indicada arriba. Puedes contrastarla en Perfil → Entrenador → Soy entrenador.</p>':'')+'<button id="refresh">Actualizar vínculos</button>'+(filas.length?'<p><button id="grupo">Ver actividad de todo el grupo</button></p><section id="actividadGrupo" aria-live="polite"></section>':'' ));
   root.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>detalle(Number(b.dataset.i)));
   root.querySelector('#refresh').onclick=lista;
+  if(acceso) gestionarVinculos(activos);
+
   const boton=root.querySelector('#grupo');
   if(boton)boton.onclick=async()=>{
    const turno=generacion, box=root.querySelector('#actividadGrupo');boton.disabled=true;
@@ -148,3 +155,51 @@ function borrador(r){
  diff.innerHTML='<div class="card"><h3>Vista previa · '+esc(f.tipo.value)+'</h3><p>Actual</p><pre>'+esc(antes[f.tipo.value])+'</pre><p>Propuesto</p><pre>'+esc(f.cambio.value)+'</pre><small>Borrador local. Se descarta al salir de esta ficha.</small></div>'};
 }
 login();
+
+function gestionarVinculos(activos){
+ const zona=document.createElement('section');
+ root.querySelector('#refresh').before(zona);
+ const boton=(texto,accion)=>{
+  const b=document.createElement('button');b.type='button';b.textContent=texto;zona.append(b);
+  b.onclick=async()=>{
+   if(!comprobarCuenta())return;
+   const turno=generacion;
+   for(const el of zona.querySelectorAll('button'))el.disabled=true;
+   try{await accion(()=>generacion===turno && comprobarCuenta())}
+   catch(e){if(generacion===turno)notice.textContent=e.message||'No se pudo completar el vínculo. Actualiza para comprobarlo.'}
+   finally{for(const el of zona.querySelectorAll('button'))el.disabled=false}
+  };
+ };
+ if(invitacion){
+  const texto=document.createElement('p');texto.textContent='Tienes una invitación de alumno. Acéptala si recibiste este enlace directamente de esa persona.';zona.append(texto);
+  boton('Añadir al alumno que me invitó',async vigente=>{
+   await nube.canjearCodigoEntrenador(invitacion);
+   if(vigente()){invitacion=null;await lista()}
+  });
+  return;
+ }
+ const preparar=async(propio,vigente)=>{
+  const {QUE_VE_EL_ENTRENADOR:aviso,VERSION_CONSENTIMIENTO_ENTRENADOR:version}=await import(appEntreno+'../nucleo/panel-entrenador.js');
+  if(!vigente())return;
+  zona.replaceChildren();
+  const texto=document.createElement('p');
+  texto.textContent=propio?'Tu ficha aparecerá en el panel de esta misma cuenta.':'Solo tu entrenador debe recibir el enlace privado. Quien lo canjee con su cuenta pasará a ser tu entrenador.';
+  zona.append(texto);
+  for(const linea of ['Datos compartidos: '+aviso.ve.join('; '),'Datos excluidos: '+aviso.no_ve.join('; '),aviso.ademas]){
+   const p=document.createElement('p');p.textContent=linea;zona.append(p);
+  }
+  boton(propio?'Activar mi ficha':'Crear mi enlace privado',async activo=>{
+   const r=await nube.crearCodigoEntrenador(propio?'entrenador':'alumno',propio?null:version);
+   if(!activo())return;
+   if(propio){await nube.canjearCodigoEntrenador(r.codigo,version);if(activo())await lista();return}
+   const url=new URL(location.pathname,location.origin);url.searchParams.set('v','vinculos1');url.hash=new URLSearchParams({vinculo:r.codigo}).toString();
+   zona.replaceChildren();
+   const label=document.createElement('label');label.textContent='Envía este enlace privado solo a tu entrenador. Sirve una vez y vence en siete días.';
+   const input=document.createElement('input');input.readOnly=true;input.value=url.href;label.append(input);zona.append(label);
+   boton('Copiar enlace',async()=>{try{await navigator.clipboard.writeText(input.value);notice.textContent='Enlace copiado.'}catch{input.focus();input.select();notice.textContent='Selecciona Copiar en este campo.'}});
+  });
+  boton('Cancelar',lista);
+ };
+ if(!activos.has(acceso.uid))boton('Ver mi propio historial',vigente=>preparar(true,vigente));
+ boton('Compartir mi ficha con mi entrenador',vigente=>preparar(false,vigente));
+}
