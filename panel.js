@@ -29,7 +29,8 @@ function login(){
    const ok=await nube.iniciar();
    if(turno!==generacion)return;
    if(!ok || !nube.conectado()){notice.textContent='Abre tu cuenta en Entreno en este navegador y vuelve a continuar.';return}
-   acceso={uid:nube.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);await lista();
+   acceso={uid:nube.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);
+   if(!invitacion && new URLSearchParams(location.search).get("vista")==="mi-cuenta")await miCuenta();else await lista();
   }catch{if(turno===generacion)notice.textContent='No se pudo abrir la sesión de Entreno. Vuelve a intentar.'}
   finally{b.disabled=false}
  };
@@ -62,7 +63,10 @@ async function lista(){
   vista(titulo()+'<h1>Alumnos vinculados</h1><p>'+filas.length+' vínculos activos</p>'+(acceso?'<p>Cuenta Entreno · '+esc(nube.correo())+'</p>':'')+(revisados.size?'<h2>Distribución del grupo revisado</h2><p>'+revisados.size+' de '+filas.length+' alumnos · últimas sesiones disponibles por ficha abierta en esta visita.</p>'+graficoActividad(totales,esc):'')+filas.map((a,i)=>'<article class="card row"><h3>'+esc(nombre(a,i))+'</h3><button data-i="'+i+'">Revisar ficha</button></article>').join('')+(!filas.length?'<p>Entreno devolvió una lista vacía para la cuenta indicada arriba. Puedes contrastarla en Perfil → Entrenador → Soy entrenador.</p>':'')+'<button id="refresh">Actualizar vínculos</button>'+(filas.length?'<p><button id="grupo">Ver actividad de todo el grupo</button></p><section id="actividadGrupo" aria-live="polite"></section>':'' ));
   root.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>detalle(Number(b.dataset.i)));
   root.querySelector('#refresh').onclick=lista;
-  if(acceso) gestionarVinculos(activos);
+  if(acceso){
+   const b=document.createElement('button');b.className='primary';b.textContent='Mi historial y mi plan';b.onclick=miCuenta;
+   root.querySelector('h1').after(b);gestionarVinculos(activos);
+  }
 
   const boton=root.querySelector('#grupo');
   if(boton)boton.onclick=async()=>{
@@ -200,6 +204,47 @@ function gestionarVinculos(activos){
   });
   boton('Cancelar',lista);
  };
- if(!activos.has(acceso.uid))boton('Ver mi propio historial',vigente=>preparar(true,vigente));
+ if(!activos.has(acceso.uid))boton('Ser mi propio entrenador',vigente=>preparar(true,vigente));
  boton('Compartir mi ficha con mi entrenador',vigente=>preparar(false,vigente));
+}
+
+async function miCuenta(){
+ if(!acceso || !comprobarCuenta())return;
+ const turno=vista('<button id="alumnos">Alumnos vinculados</button><h1>Mi historial y mi plan</h1><p>'+esc(nube.correo())+'</p><section id="sesionesPropias">Cargando sesiones…</section><section id="planPropio">Cargando plan…</section>');
+ root.querySelector('#alumnos').onclick=lista;
+ const vigente=()=>turno===generacion && comprobarCuenta();
+ function seccion(id,titulo,cargar,mostrar){
+  const caja=root.querySelector(id);
+  async function leer(){
+   caja.textContent='Cargando…';
+   try{
+    const data=await cargar();
+    if(vigente())mostrar(caja,data);
+   }catch{
+    if(!vigente())return;
+    caja.innerHTML='<h2>'+titulo+'</h2><p>No se pudo consultar esta parte de tu cuenta.</p><button>Reintentar</button>';
+    caja.querySelector('button').onclick=leer;
+   }
+  }
+  return leer();
+ }
+ await Promise.all([
+  seccion('#sesionesPropias','Historial',()=>nube.cargarSesiones(),(caja,sesiones)=>{
+   const ordenadas=[...sesiones].sort((a,b)=>b.fecha.localeCompare(a.fecha));
+   const resumen=ordenadas.map(s=>{
+    const grupos=new Map();
+    for(const x of s.series||[]){
+     const id=x.ejercicio_id||x.ejercicio_nombre;
+     if(!grupos.has(id))grupos.set(id,{ejercicio_id:id,ejercicio:x.ejercicio_nombre||String(id||'Ejercicio').replaceAll('_',' '),series:[]});
+     grupos.get(id).series.push({kg:x.carga_kg,reps:x.reps});
+    }
+    return {fecha:s.fecha,ejercicios:[...grupos.values()]};
+   });
+   caja.innerHTML='<h2>Historial sincronizado</h2><p>'+sesiones.length+' sesiones en tu cuenta de Entreno.</p>'+ (sesiones.length?'<div class="evolucion"></div>'+ordenadas.map((s,i)=>'<details><summary>'+esc(s.fecha)+' · '+esc(s.titulo||'Sesión')+'</summary>'+resumen[i].ejercicios.map(e=>'<p><b>'+esc(e.ejercicio)+'</b> · '+e.series.length+' series</p>').join('')+'</details>').join(''):'<p>El servidor devolvió el historial vacío. Los registros guardados solo en el teléfono o en el tablero anterior no se incluyen aquí.</p>');
+   if(sesiones.length)progreso(resumen,caja.querySelector('.evolucion'),esc);
+  }),
+  seccion('#planPropio','Plan activo',()=>nube.cargarPlan(),(caja,plan)=>{
+   caja.innerHTML='<h2>Mi plan activo</h2>'+(plan?'<p>'+esc(plan.objetivo||'')+' · Inicio '+esc(plan.inicio)+'</p>'+(plan.dias||[]).map(d=>'<details><summary>'+esc(d.fecha)+' · '+esc(d.foco||d.tipo||'Sesión')+'</summary>'+(d.ejercicios||[]).map(e=>'<p>'+esc(String(e.ejercicio_id||'Ejercicio').replaceAll('_',' '))+' · '+esc(prescripcion({...e,kg:e.carga_kg}))+'</p>').join('')+'</details>').join(''):'<p>Esta cuenta no tiene un plan activo en el servidor.</p>');
+  })
+ ]);
 }
