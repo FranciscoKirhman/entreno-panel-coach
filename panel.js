@@ -2,7 +2,6 @@ import {actividad,graficoActividad,progreso} from './graficos.js';
 import {cargarCatalogo,revisar} from './catalogo.js';
 const appEntreno='https://franciscokirhman.github.io/entreno-beta/app/';
 let nube;
-if(new URLSearchParams(location.hash.slice(1)).has('vinculo')) history.replaceState(null,'',location.pathname+location.search);
 
 const revisados=new Map();
 const root=document.querySelector('#app'), notice=document.querySelector('#notice'), salir=document.querySelector('#salir');
@@ -182,13 +181,29 @@ function gestionarVinculos(activos){
    const p=document.createElement('p');p.textContent=linea;zona.append(p);
   }
   boton('Activar mi ficha',async activo=>{
-   const r=await nube.crearCodigoEntrenador('entrenador');
-   if(!activo())return;
-   await nube.canjearCodigoEntrenador(r.codigo,version);
+   await nube.responderInvitacionEntrenador(acceso.uid,version);
    if(activo())await lista();
   });
   boton('Cancelar',lista);
  };
+ const form=document.createElement('form');
+ form.className='invitar-alumno';
+ form.innerHTML='<label for="correo-alumno">Correo del alumno en Entreno</label><div><input id="correo-alumno" name="correo" type="email" required maxlength="254" autocomplete="off"><button type="submit">Invitar</button></div>';
+ form.onsubmit=async ev=>{
+  ev.preventDefault();
+  if(!comprobarCuenta())return;
+  const turno=generacion, b=ev.submitter;
+  b.disabled=true;
+  try{
+   await nube.invitarAlumnoEntrenador(form.elements.correo.value.trim());
+   if(turno!==generacion || !comprobarCuenta())return;
+   form.reset();
+   notice.textContent='Si esa cuenta puede vincularse, verá la invitación en Perfil, Entrenador.';
+  }catch(e){
+   if(turno===generacion)notice.textContent=e.message||'No se pudo preparar la invitación.';
+  }finally{b.disabled=false}
+ };
+ zona.append(form);
  if(!activos.has(acceso.uid))boton('Ser mi propio entrenador',preparar);
 }
 
