@@ -92,35 +92,53 @@ function pintar(d,n){
  const dias=d.proximos_dias||[],sesiones=d.sesiones_recientes||[],asistencia=d.asistencia_14_dias||{};
  const revisiones=dias.flatMap(dia=>(dia.ejercicios||[]).map(e=>({e,dia,...revisar(e,indice)})));
  const total=revisiones.reduce((s,r)=>s+r.hallazgos.length,0);
- const plan=revisiones.map((r,i)=>'<details><summary>'+esc(r.dia.fecha)+' · '+esc(r.e.ejercicio)+'</summary><p>'+esc(prescripcion(r.e))+'</p>'+r.hallazgos.map(([k,v])=>'<p><b>'+k+'</b> · '+esc(v)+'</p>').join('')+(r.ficha?.pasos.length?'<h3>Técnica asociada</h3><ol>'+r.ficha.pasos.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ol>':'')+'<button data-review="'+i+'">Preparar corrección</button></details>').join('');
+ const plan=revisiones.map((r,i)=>'<details><summary>'+esc(r.dia.fecha)+' · '+esc(r.e.ejercicio)+'</summary><p>'+esc(prescripcion(r.e))+'</p>'+r.hallazgos.map(([k,v])=>'<p><b>'+k+'</b> · '+esc(v)+'</p>').join('')+(r.ficha?.pasos.length?'<h3>Técnica asociada</h3><ol>'+r.ficha.pasos.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ol>':'')+'<button data-review="'+i+'">Preparar corrección</button> <button data-planificar="'+i+'">Planificar ajuste</button></details>').join('');
  const historial=sesiones.map(s=>'<details><summary>'+esc(s.fecha)+' · '+esc(s.titulo||'Sesión')+'</summary>'+s.ejercicios.map(e=>'<p><b>'+esc(e.ejercicio)+'</b><br>'+esc((e.series||[]).map(v=>[v.kg!=null?v.kg+' kg':null,v.reps!=null?v.reps+' reps':null,v.rir!=null?'RIR '+v.rir:null,v.seg!=null?v.seg+' s':null,v.m!=null?v.m+' m':null].filter(Boolean).join(' · ')).join(' / '))+(e.pedido?'<br>Planificado: '+esc(prescripcion(e.pedido)):'')+'</p>').join('')+'</details>').join('');
  vista(titulo()+'<button id="back">Volver a alumnos</button><h1>'+esc(d.alumno.nombre||n)+'</h1><div class="metrics">'+metric(asistencia.hechas==null?'Sin datos':asistencia.hechas+' / '+asistencia.planificadas,'Asistencia en 14 días')+metric(sesiones.length,'Sesiones disponibles')+metric(total,'Puntos de revisión')+'</div>'+(d.alertas||[]).map(x=>'<p>'+esc(x.texto)+'</p>').join('')+graficoActividad(actividad(sesiones),esc)+'<section id="progreso"></section><section id="instrucciones"></section><h2>Revisión del plan</h2>'+(!indice?'<p>Catálogo no disponible. Nombres y tutoriales pendientes de revisión.</p>':'')+(plan||'<p>Sin días planificados disponibles.</p>')+'<section id="preview"></section><h2>Historial reciente</h2>'+(historial||'<p>Sin sesiones disponibles.</p>'));
  root.querySelector('#back').onclick=lista;
  progreso(sesiones,root.querySelector('#progreso'),esc);instrucciones(d);
+ root.querySelectorAll('[data-planificar]').forEach(b=>b.onclick=()=>planificar(revisiones[Number(b.dataset.planificar)]));
  root.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>borrador(revisiones[Number(b.dataset.review)]));
 }
 function instrucciones(d){
  const box=root.querySelector('#instrucciones');
  const instrucciones=d.instrucciones||[];
- box.innerHTML='<h2>Instrucciones del entrenador</h2>'+instrucciones.map(i=>'<p>'+esc(i.texto)+' · '+esc(i.alcance)+'</p>').join('')+'<form><label>Indicación para la IA del alumno<textarea required minlength="3" maxlength="600" name="texto"></textarea></label><label>Vigencia<select name="alcance"><option value="proxima_sesion">Próxima sesión</option><option value="siempre">Hasta que se retire</option></select></label><button>Revisar indicación</button><div class="confirmar" role="status"></div></form>';
+ box.innerHTML='<h2>Instrucciones del entrenador</h2>'+instrucciones.map(i=>'<p>'+esc(i.texto)+' · '+esc(i.fecha||i.alcance)+'</p>').join('')+'<form><label>Indicación para la IA del alumno<textarea required minlength="3" maxlength="600" name="texto"></textarea></label><label>Vigencia<select name="alcance"><option value="proxima_sesion">Próxima sesión</option><option value="siempre">Hasta que se retire</option></select></label><button>Revisar indicación</button><div class="confirmar" role="status"></div></form>';
  const f=box.querySelector('form'),zona=f.querySelector('.confirmar');
  f.oninput=()=>zona.replaceChildren();
  f.onsubmit=ev=>{
   ev.preventDefault();
   const texto=f.texto.value.trim(), alcance=f.alcance.value;
+  const fecha=alcance==='fecha'?f.alcance.selectedOptions[0].dataset.fecha:null;
   if(texto.length<3)return;
   zona.innerHTML='<p>'+esc(texto)+'</p><p>La recibirá la IA de '+esc(d.alumno.nombre||'este alumno')+'. El alumno puede verla en su perfil.</p><button type="button">Confirmar instrucción</button>';
   zona.querySelector('button').onclick=async()=>{
    if(!comprobarCuenta())return;
    const turno=generacion;f.querySelectorAll('button,textarea,select').forEach(el=>el.disabled=true);
    try{
-    if(!demo)await nube.dejarInstruccion({alumno:d.alumno.id,texto,alcance});
+    if(!demo)await nube.dejarInstruccion({alumno:d.alumno.id,texto,alcance,fecha});
     if(turno!==generacion||!comprobarCuenta())return;
-    d.instrucciones=[{texto,alcance},...instrucciones];instruccionesActualizadas();
+    d.instrucciones=[{texto,alcance,fecha},...instrucciones];instruccionesActualizadas();
    }catch(e){if(turno===generacion){if(e.status===403 || e.status===401){errorVista(e,turno,lista);return}zona.textContent='No se pudo confirmar el resultado. Vuelve a abrir la ficha para revisar las instrucciones antes de reenviar.'}}
   };
  };
  function instruccionesActualizadas(){pintar(d,d.alumno.nombre||listado.find(a=>a.alumno_id===d.alumno.id)?.apodo);notice.textContent=demo?'Instrucción simulada.':'Instrucción guardada.'}
+}
+function planificar({dia,e}){
+ const box=root.querySelector('#preview');
+ box.innerHTML='<h2>Planificar ajuste</h2><p>'+esc(dia.fecha)+' · '+esc(e.ejercicio)+'</p><p>Plan actual: '+esc(prescripcion(e))+'</p><form><label>Series<input required type="number" name="series" min="1" step="1"></label><label>Repeticiones por serie<input required type="number" name="reps" min="1" step="1"></label><label>Carga en kg (opcional)<input type="number" name="carga" min="0" step="any"></label><button>Preparar indicación</button></form>';
+ const form=box.querySelector('form');
+ form.series.value=e.series??'';form.reps.value=e.reps_min??'';form.carga.value=e.kg??'';
+ form.onsubmit=ev=>{
+  ev.preventDefault();
+  const instruccion=root.querySelector('#instrucciones form');
+  instruccion.texto.value='Para la sesión del '+dia.fecha+', propongo ajustar '+e.ejercicio+' a '+form.series.value+' series de '+form.reps.value+' repeticiones'+(form.carga.value?' con '+form.carga.value+' kg':'')+'.';
+  let opcion=instruccion.alcance.querySelector('[value="fecha"]');
+  if(!opcion){opcion=document.createElement('option');opcion.value='fecha';instruccion.alcance.add(opcion)}
+  opcion.textContent='El '+dia.fecha;opcion.dataset.fecha=dia.fecha;instruccion.alcance.value='fecha';
+  instruccion.requestSubmit();instruccion.scrollIntoView({block:'center'});
+ };
+ box.scrollIntoView({block:'center'});form.series.focus();
 }
 function borrador(r){
  const box=root.querySelector('#preview');
