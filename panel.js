@@ -2,10 +2,7 @@ import {actividad,graficoActividad,progreso} from './graficos.js';
 import {cargarCatalogo,revisar} from './catalogo.js';
 const appEntreno='https://franciscokirhman.github.io/entreno-beta/app/';
 let nube;
-const fragmento=new URLSearchParams(location.hash.slice(1));
-let invitacion=fragmento.get('vinculo');
-if(invitacion && !/^[A-Z2-9]{8}$/.test(invitacion)) invitacion=null;
-if(fragmento.has('vinculo')) history.replaceState(null,'',location.pathname+location.search);
+if(new URLSearchParams(location.hash.slice(1)).has('vinculo')) history.replaceState(null,'',location.pathname+location.search);
 
 const revisados=new Map();
 const root=document.querySelector('#app'), notice=document.querySelector('#notice'), salir=document.querySelector('#salir');
@@ -30,7 +27,7 @@ function login(){
    if(turno!==generacion)return;
    if(!ok || !nube.conectado()){notice.textContent='Abre tu cuenta en Entreno en este navegador y vuelve a continuar.';return}
    acceso={uid:nube.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);
-   if(!invitacion && new URLSearchParams(location.search).get("vista")==="mi-cuenta")await miCuenta();else await lista();
+   if(new URLSearchParams(location.search).get("vista")==="mi-cuenta")await miCuenta();else await lista();
   }catch{if(turno===generacion)notice.textContent='No se pudo abrir la sesión de Entreno. Vuelve a intentar.'}
   finally{b.disabled=false}
  };
@@ -174,38 +171,25 @@ function gestionarVinculos(activos){
    finally{for(const el of zona.querySelectorAll('button'))el.disabled=false}
   };
  };
- if(invitacion){
-  const texto=document.createElement('p');texto.textContent='Tienes una invitación de alumno. Acéptala si recibiste este enlace directamente de esa persona.';zona.append(texto);
-  boton('Añadir al alumno que me invitó',async vigente=>{
-   await nube.canjearCodigoEntrenador(invitacion);
-   if(vigente()){invitacion=null;await lista()}
-  });
-  return;
- }
- const preparar=async(propio,vigente)=>{
+ const preparar=async(vigente)=>{
   const {QUE_VE_EL_ENTRENADOR:aviso,VERSION_CONSENTIMIENTO_ENTRENADOR:version}=await import(appEntreno+'../nucleo/panel-entrenador.js');
   if(!vigente())return;
   zona.replaceChildren();
   const texto=document.createElement('p');
-  texto.textContent=propio?'Tu ficha aparecerá en el panel de esta misma cuenta.':'Solo tu entrenador debe recibir el enlace privado. Quien lo canjee con su cuenta pasará a ser tu entrenador.';
+  texto.textContent='Tu ficha aparecerá en el panel de esta misma cuenta.';
   zona.append(texto);
   for(const linea of ['Datos compartidos: '+aviso.ve.join('; '),'Datos excluidos: '+aviso.no_ve.join('; '),aviso.ademas]){
    const p=document.createElement('p');p.textContent=linea;zona.append(p);
   }
-  boton(propio?'Activar mi ficha':'Crear mi enlace privado',async activo=>{
-   const r=await nube.crearCodigoEntrenador(propio?'entrenador':'alumno',propio?null:version);
+  boton('Activar mi ficha',async activo=>{
+   const r=await nube.crearCodigoEntrenador('entrenador');
    if(!activo())return;
-   if(propio){await nube.canjearCodigoEntrenador(r.codigo,version);if(activo())await lista();return}
-   const url=new URL(location.pathname,location.origin);url.searchParams.set('v','vinculos1');url.hash=new URLSearchParams({vinculo:r.codigo}).toString();
-   zona.replaceChildren();
-   const label=document.createElement('label');label.textContent='Envía este enlace privado solo a tu entrenador. Sirve una vez y vence en siete días.';
-   const input=document.createElement('input');input.readOnly=true;input.value=url.href;label.append(input);zona.append(label);
-   boton('Copiar enlace',async()=>{try{await navigator.clipboard.writeText(input.value);notice.textContent='Enlace copiado.'}catch{input.focus();input.select();notice.textContent='Selecciona Copiar en este campo.'}});
+   await nube.canjearCodigoEntrenador(r.codigo,version);
+   if(activo())await lista();
   });
   boton('Cancelar',lista);
  };
- if(!activos.has(acceso.uid))boton('Ser mi propio entrenador',vigente=>preparar(true,vigente));
- boton('Compartir mi ficha con mi entrenador',vigente=>preparar(false,vigente));
+ if(!activos.has(acceso.uid))boton('Ser mi propio entrenador',preparar);
 }
 
 async function miCuenta(){
