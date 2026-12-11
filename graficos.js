@@ -1,0 +1,41 @@
+const dias = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+export function actividad(sesiones) {
+  const totales = dias.map(() => 0);
+  for (const sesion of sesiones) {
+    const dia = new Date(sesion.fecha + 'T12:00:00Z').getUTCDay();
+    if (Number.isInteger(dia)) totales[(dia+6)%7]++;
+  }
+  return totales;
+}
+function barras(titulo, etiquetas, valores, esc) {
+  const max = Math.max(1,...valores.filter(Number.isFinite));
+  return '<section class="card"><h3>'+esc(titulo)+'</h3>'+etiquetas.map((label,i)=>{
+    const valor=valores[i];
+    return '<div class="barra"><span>'+esc(label)+'</span><meter min="0" max="'+max+'" value="'+(valor??0)+'"></meter><b>'+esc(valor??'s/d')+'</b></div>';
+  }).join('')+'</section>';
+}
+export function graficoActividad(valores, esc) {
+  return barras('Sesiones registradas por día de la semana', dias, valores, esc);
+}
+export function progreso(sesiones, destino, esc) {
+  const ejercicios=new Map();
+  for(const sesion of [...sesiones].sort((a,b)=>a.fecha.localeCompare(b.fecha))) {
+    for(const e of sesion.ejercicios||[]) {
+      const id=e.ejercicio_id || e.ejercicio;
+      if(!ejercicios.has(id)) ejercicios.set(id,{nombre:e.ejercicio, filas:[]});
+      const series=e.series||[], pesos=series.map(s=>s.kg).filter(Number.isFinite);
+      ejercicios.get(id).filas.push({fecha:sesion.fecha,kg:pesos.length?Math.max(...pesos):null,series:series.length,
+        reps:series.length && series.every(s=>Number.isFinite(s.reps))?series.reduce((a,s)=>a+s.reps,0):null,
+        meta:e.pedido?.series, min:e.pedido?.reps_min, max:e.pedido?.reps_max});
+    }
+  }
+  const opciones=[...ejercicios.values()];
+  if(!opciones.length) return;
+  destino.innerHTML='<h2>Evolución por ejercicio</h2><label>Ejercicio<select>'+opciones.map((e,i)=>'<option value="'+i+'">'+esc(e.nombre)+'</option>').join('')+'</select></label><div class="resultado"></div>';
+  const selector=destino.querySelector('select');
+  function pintar(){
+    const filas=opciones[Number(selector.value)].filas, fechas=filas.map(f=>f.fecha);
+    destino.querySelector('.resultado').innerHTML=barras('Carga máxima registrada (kg)',fechas,filas.map(f=>f.kg),esc)+barras('Repeticiones realizadas en total',fechas,filas.map(f=>f.reps),esc)+barras('Series realizadas',fechas,filas.map(f=>f.series),esc)+'<section class="card"><h3>Prescripción por sesión</h3>'+filas.map(f=>'<p>'+esc(f.fecha)+' · '+(f.meta==null?'Sin prescripción disponible':esc(f.meta)+' series · '+esc(f.min??'?')+' a '+esc(f.max??'?')+' repeticiones por serie')+'</p>').join('')+'</section>';
+  }
+  selector.onchange=pintar;pintar();
+}

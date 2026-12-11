@@ -1,6 +1,8 @@
-import {publicKey} from './config.js';
+import {actividad,graficoActividad,progreso} from './graficos.js';
 import {cargarCatalogo,revisar} from './catalogo.js';
-const host='https://vqsxfjmotiucipysfmux.supabase.co';
+const appEntreno='https://franciscokirhman.github.io/entreno-beta/app/';
+let nube;
+const revisados=new Map();
 const root=document.querySelector('#app'), notice=document.querySelector('#notice'), salir=document.querySelector('#salir');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let acceso=null, demo=false, generacion=0, listado=[], temporizador, indice, catalogoPendiente;
@@ -8,44 +10,35 @@ const alumnosDemo=[{alumno_id:'uno',apodo:'Alumno de muestra A'},{alumno_id:'dos
 const ejemplo={ejercicio:'Sentadilla con barra',ejercicio_id:'sentadilla_barra',series:3,reps_min:10,reps_max:8,rir:2};
 function muestra(id){
  const e=id==='uno'?ejemplo:{...ejemplo,ejercicio:'Sentadilla',reps_min:6};
- return {alumno:{id},sesiones_recientes:[{fecha:'2026-12-09',titulo:'Fuerza',ejercicios:[{ejercicio:e.ejercicio,series:[{kg:20,reps:8,rir:2}]}]}],proximos_dias:[{fecha:'2026-12-14',foco:'Fuerza',ejercicios:[e]}],alertas:[],asistencia_14_dias:{hechas:2,planificadas:3}};
+ return {alumno:{id},sesiones_recientes:[9,6,3].map((dia,i)=>({fecha:'2026-12-0'+dia,titulo:'Fuerza',ejercicios:[{ejercicio:e.ejercicio,ejercicio_id:e.ejercicio_id,pedido:{series:3,reps_min:6,reps_max:10},series:Array.from({length:i===2?2:3},()=>({kg:24-i*2,reps:10-i,rir:2}))}]})),proximos_dias:[{fecha:'2026-12-14',foco:'Fuerza',ejercicios:[e]}],alertas:[],asistencia_14_dias:{hechas:2,planificadas:3}};
 }
 function vista(html){generacion++; root.innerHTML=html; notice.textContent=''; salir.hidden=!acceso&&!demo;return generacion}
 function login(){
- acceso=null;demo=false;listado=[];clearTimeout(temporizador);
- vista('<h1>Panel del entrenador</h1><p>Ingresa con el correo de tu cuenta Entreno para revisar a tus alumnos vinculados.</p><form id="login"><label>Correo de Entreno<input name="correo" type="email" autocomplete="email" required></label><button class="primary">Recibir código</button></form><p><button id="demo">Explorar con datos ficticios</button></p>');
+ acceso=null;demo=false;listado=[];revisados.clear();clearInterval(temporizador);
+ vista('<h1>Panel del entrenador</h1><p>Usa la cuenta que ya tienes abierta en Entreno en este navegador.</p><button class="primary" id="continuar">Continuar con mi cuenta Entreno</button><p><a href="'+appEntreno+'" target="_blank" rel="noopener">Abrir mi cuenta en Entreno</a></p><button id="demo">Explorar con datos ficticios</button>');
  root.querySelector('#demo').onclick=()=>{demo=true;lista()};
- root.querySelector('form').onsubmit=async ev=>{
-  ev.preventDefault(); const email=ev.target.correo.value.trim(), turno=generacion;ev.submitter.disabled=true;
-  try{await api('/auth/v1/otp',{email,create_user:false});if(turno===generacion) codigo(email)}
-  catch{if(turno===generacion){notice.textContent='No se pudo solicitar el código. Revisa el correo o vuelve a intentar.';ev.submitter.disabled=false}}
+ root.querySelector('#continuar').onclick=async ev=>{
+  const b=ev.currentTarget, turno=generacion;b.disabled=true;
+  try{
+   nube ||= await import(appEntreno+'nube.js');
+   const ok=await nube.iniciar();
+   if(turno!==generacion)return;
+   if(!ok || !nube.conectado()){notice.textContent='Abre tu cuenta en Entreno en este navegador y vuelve a continuar.';return}
+   acceso={uid:nube.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);await lista();
+  }catch{if(turno===generacion)notice.textContent='No se pudo abrir la sesión de Entreno. Vuelve a intentar.'}
+  finally{b.disabled=false}
  };
 }
-async function api(path,body,token){
- const r=await fetch(host+path,{method:body?'POST':'GET',credentials:'omit',cache:'no-store',headers:{apikey:publicKey,...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
- if(!r.ok){const error=Error('Solicitud rechazada');error.status=r.status;throw error}
- const content=await r.text();return content?JSON.parse(content):{};
+function comprobarCuenta(){
+ if(acceso && nube?.usuarioId()!==acceso.uid){login();return false}
+ return true;
 }
-function codigo(email){
- vista('<h1>Confirma tu cuenta</h1><form><label>Código recibido por correo<input name="otp" inputmode="numeric" autocomplete="one-time-code" required></label><button class="primary">Entrar</button></form><p><button id="volver">Volver</button></p>');
- root.querySelector('#volver').onclick=login;
- root.querySelector('form').onsubmit=async ev=>{
-  ev.preventDefault();const turno=generacion;ev.submitter.disabled=true;
-  try{const s=await api('/auth/v1/verify',{email,token:ev.target.otp.value.trim(),type:'email'});if(turno!==generacion)return;
-   if(!s.access_token||!s.user?.id)throw Error();acceso={token:s.access_token,uid:s.user.id};
-   temporizador=setTimeout(login,Math.max(0,(s.expires_in-5)*1000));lista()}
-  catch{if(turno===generacion){notice.textContent='Código inválido o vencido. Puedes volver y pedir otro.';ev.submitter.disabled=false}}
- };
-}
-salir.onclick=()=>{const token=acceso?.token;login();if(token)api('/auth/v1/logout?scope=local',{},token).catch(()=>{})};
+salir.onclick=login;
 window.addEventListener('pagehide',login);
+window.addEventListener('storage',ev=>{if(acceso && (ev.key===null || ev.key.includes('perfil') || ev.key.startsWith('entreno-sesion') && !ev.newValue))login()});
 async function vinculos(){
- const todos=[];let pagina=0;
- while(true){
-  const q=new URLSearchParams({select:'alumno_id,apodo',entrenador_id:'eq.'+acceso.uid,estado:'eq.activo',order:'alumno_id.asc',limit:'100',offset:String(pagina*100)});
-  const filas=await api('/rest/v1/entrenador_alumnos?'+q,null,acceso.token);todos.push(...filas);
-  if(filas.length<100)return todos;pagina++;
- }
+ const datos=await nube.misVinculosEntrenador();
+ return datos.alumnos.map(a=>({alumno_id:a.id,apodo:a.nombre}));
 }
 function errorVista(e,turno,reintentar){
  if(turno!==generacion)return;
@@ -58,10 +51,27 @@ const nombre=(a,i)=>a.apodo || 'Alumno vinculado '+(i+1);
 async function lista(){
  const turno=vista(titulo()+'<h1>Alumnos vinculados</h1><p>Cargando vínculos…</p>');listado=[];
  try{
-  const filas=demo?alumnosDemo:await vinculos();if(turno!==generacion)return;listado=filas;
-  vista(titulo()+'<h1>Alumnos vinculados</h1><p>'+filas.length+' vínculos activos</p>'+filas.map((a,i)=>'<article class="card row"><h3>'+esc(nombre(a,i))+'</h3><button data-i="'+i+'">Revisar ficha</button></article>').join('')+(!filas.length?'<p>Los vínculos aceptados en Entreno aparecerán aquí.</p>':'')+'<button id="refresh">Actualizar vínculos</button>');
+  const filas=demo?alumnosDemo:await vinculos();if(turno!==generacion || !comprobarCuenta())return;listado=filas;
+  const activos=new Set(filas.map(a=>a.alumno_id));for(const id of revisados.keys())if(!activos.has(id))revisados.delete(id);
+  const totales=Array(7).fill(0);for(const dias of revisados.values()) dias.forEach((n,i)=>totales[i]+=n);
+  vista(titulo()+'<h1>Alumnos vinculados</h1><p>'+filas.length+' vínculos activos</p>'+(acceso?'<p>Cuenta Entreno · '+esc(nube.correo())+'</p>':'')+(revisados.size?'<h2>Distribución del grupo revisado</h2><p>'+revisados.size+' de '+filas.length+' alumnos · últimas sesiones disponibles por ficha abierta en esta visita.</p>'+graficoActividad(totales,esc):'')+filas.map((a,i)=>'<article class="card row"><h3>'+esc(nombre(a,i))+'</h3><button data-i="'+i+'">Revisar ficha</button></article>').join('')+(!filas.length?'<p>Los vínculos aceptados en Entreno aparecerán aquí.</p>':'')+'<button id="refresh">Actualizar vínculos</button>'+(filas.length?'<p><button id="grupo">Ver actividad de todo el grupo</button></p><section id="actividadGrupo" aria-live="polite"></section>':'' ));
   root.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>detalle(Number(b.dataset.i)));
   root.querySelector('#refresh').onclick=lista;
+  const boton=root.querySelector('#grupo');
+  if(boton)boton.onclick=async()=>{
+   const turno=generacion, box=root.querySelector('#actividadGrupo');boton.disabled=true;
+   try{
+    const resumen=demo?{alumnos:filas.map(a=>({id:a.alumno_id,nombre:a.apodo,asistencia_14_dias:muestra(a.alumno_id).asistencia_14_dias}))}:await nube.panelEntrenador();
+    if(turno!==generacion || !comprobarCuenta())return;
+    const permitidos=resumen.alumnos.filter(a=>activos.has(a.id));
+    const disponibles=permitidos.filter(a=>a.asistencia_14_dias);
+    const max=Math.max(1,...disponibles.flatMap(a=>[a.asistencia_14_dias.hechas,a.asistencia_14_dias.planificadas]));
+    box.innerHTML='<h2>Asistencia del grupo en 14 días</h2><p>'+disponibles.length+' de '+filas.length+' vínculos con resumen disponible.</p>'+disponibles.map(a=>{
+     const v=a.asistencia_14_dias;
+     return '<article class="card"><h3>'+esc(a.nombre)+'</h3><div class="barra"><span>Hechas</span><meter max="'+max+'" value="'+Number(v.hechas)+'"></meter><b>'+esc(v.hechas)+'</b></div><div class="barra"><span>Planificadas</span><meter max="'+max+'" value="'+Number(v.planificadas)+'"></meter><b>'+esc(v.planificadas)+'</b></div></article>';
+    }).join('');
+   }catch(e){if(turno===generacion){box.textContent='No se pudo cargar el resumen del grupo.';boton.disabled=false}}
+  };
  }catch(e){errorVista(e,turno,lista)}
 }
 function prescripcion(e){return [e.series!=null?e.series+' series':null,e.reps_min!=null?[e.reps_min,e.reps_max].filter(x=>x!=null).join(' a ')+' reps':null,e.rir!=null?'RIR '+e.rir:null,e.kg!=null?e.kg+' kg':null].filter(Boolean).join(' · ')}
@@ -70,12 +80,12 @@ async function detalle(i){
  const a=listado[i];if(!a)return;
  const turno=vista(titulo()+'<button id="back">Volver a alumnos</button><h1>'+esc(nombre(a,i))+'</h1><p>Cargando ficha…</p>');root.querySelector('#back').onclick=lista;
  try{
-  const d=demo?muestra(a.alumno_id):await api('/functions/v1/entrenador?alumno='+encodeURIComponent(a.alumno_id),null,acceso.token);
+  const d=demo?muestra(a.alumno_id):await nube.panelEntrenador(a.alumno_id);
   if(turno!==generacion)return;
   if(d.alumno?.id!==a.alumno_id)throw Error('Ficha inesperada');
   if(!indice){try{catalogoPendiente ||= cargarCatalogo();indice=await catalogoPendiente}catch{catalogoPendiente=null}}
   if(turno!==generacion)return;
-  pintar(d,nombre(a,i));
+  if(!comprobarCuenta())return;revisados.set(a.alumno_id,actividad(d.sesiones_recientes||[]));pintar(d,nombre(a,i));
  }catch(e){errorVista(e,turno,lista)}
 }
 function pintar(d,n){
@@ -84,9 +94,33 @@ function pintar(d,n){
  const total=revisiones.reduce((s,r)=>s+r.hallazgos.length,0);
  const plan=revisiones.map((r,i)=>'<details><summary>'+esc(r.dia.fecha)+' · '+esc(r.e.ejercicio)+'</summary><p>'+esc(prescripcion(r.e))+'</p>'+r.hallazgos.map(([k,v])=>'<p><b>'+k+'</b> · '+esc(v)+'</p>').join('')+(r.ficha?.pasos.length?'<h3>Técnica asociada</h3><ol>'+r.ficha.pasos.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ol>':'')+'<button data-review="'+i+'">Preparar corrección</button></details>').join('');
  const historial=sesiones.map(s=>'<details><summary>'+esc(s.fecha)+' · '+esc(s.titulo||'Sesión')+'</summary>'+s.ejercicios.map(e=>'<p><b>'+esc(e.ejercicio)+'</b><br>'+esc((e.series||[]).map(v=>[v.kg!=null?v.kg+' kg':null,v.reps!=null?v.reps+' reps':null,v.rir!=null?'RIR '+v.rir:null,v.seg!=null?v.seg+' s':null,v.m!=null?v.m+' m':null].filter(Boolean).join(' · ')).join(' / '))+(e.pedido?'<br>Planificado: '+esc(prescripcion(e.pedido)):'')+'</p>').join('')+'</details>').join('');
- vista(titulo()+'<button id="back">Volver a alumnos</button><h1>'+esc(d.alumno.nombre||n)+'</h1><div class="metrics">'+metric(asistencia.hechas==null?'Sin datos':asistencia.hechas+' / '+asistencia.planificadas,'Asistencia en 14 días')+metric(sesiones.length,'Sesiones disponibles')+metric(total,'Puntos de revisión')+'</div>'+(d.alertas||[]).map(x=>'<p>'+esc(x.texto)+'</p>').join('')+'<h2>Revisión del plan</h2>'+(!indice?'<p>Catálogo no disponible. Nombres y tutoriales pendientes de revisión.</p>':'')+(plan||'<p>Sin días planificados disponibles.</p>')+'<section id="preview"></section><h2>Historial reciente</h2>'+(historial||'<p>Sin sesiones disponibles.</p>'));
+ vista(titulo()+'<button id="back">Volver a alumnos</button><h1>'+esc(d.alumno.nombre||n)+'</h1><div class="metrics">'+metric(asistencia.hechas==null?'Sin datos':asistencia.hechas+' / '+asistencia.planificadas,'Asistencia en 14 días')+metric(sesiones.length,'Sesiones disponibles')+metric(total,'Puntos de revisión')+'</div>'+(d.alertas||[]).map(x=>'<p>'+esc(x.texto)+'</p>').join('')+graficoActividad(actividad(sesiones),esc)+'<section id="progreso"></section><section id="instrucciones"></section><h2>Revisión del plan</h2>'+(!indice?'<p>Catálogo no disponible. Nombres y tutoriales pendientes de revisión.</p>':'')+(plan||'<p>Sin días planificados disponibles.</p>')+'<section id="preview"></section><h2>Historial reciente</h2>'+(historial||'<p>Sin sesiones disponibles.</p>'));
  root.querySelector('#back').onclick=lista;
+ progreso(sesiones,root.querySelector('#progreso'),esc);instrucciones(d);
  root.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>borrador(revisiones[Number(b.dataset.review)]));
+}
+function instrucciones(d){
+ const box=root.querySelector('#instrucciones');
+ const instrucciones=d.instrucciones||[];
+ box.innerHTML='<h2>Instrucciones del entrenador</h2>'+instrucciones.map(i=>'<p>'+esc(i.texto)+' · '+esc(i.alcance)+'</p>').join('')+'<form><label>Indicación para la IA del alumno<textarea required minlength="3" maxlength="600" name="texto"></textarea></label><label>Vigencia<select name="alcance"><option value="proxima_sesion">Próxima sesión</option><option value="siempre">Hasta que se retire</option></select></label><button>Revisar indicación</button><div class="confirmar" role="status"></div></form>';
+ const f=box.querySelector('form'),zona=f.querySelector('.confirmar');
+ f.oninput=()=>zona.replaceChildren();
+ f.onsubmit=ev=>{
+  ev.preventDefault();
+  const texto=f.texto.value.trim(), alcance=f.alcance.value;
+  if(texto.length<3)return;
+  zona.innerHTML='<p>'+esc(texto)+'</p><p>La recibirá la IA de '+esc(d.alumno.nombre||'este alumno')+'. El alumno puede verla en su perfil.</p><button type="button">Confirmar instrucción</button>';
+  zona.querySelector('button').onclick=async()=>{
+   if(!comprobarCuenta())return;
+   const turno=generacion;f.querySelectorAll('button,textarea,select').forEach(el=>el.disabled=true);
+   try{
+    if(!demo)await nube.dejarInstruccion({alumno:d.alumno.id,texto,alcance});
+    if(turno!==generacion||!comprobarCuenta())return;
+    d.instrucciones=[{texto,alcance},...instrucciones];instruccionesActualizadas();
+   }catch(e){if(turno===generacion){if(e.status===403 || e.status===401){errorVista(e,turno,lista);return}zona.textContent='No se pudo confirmar el resultado. Vuelve a abrir la ficha para revisar las instrucciones antes de reenviar.'}}
+  };
+ };
+ function instruccionesActualizadas(){pintar(d,d.alumno.nombre||listado.find(a=>a.alumno_id===d.alumno.id)?.apodo);notice.textContent=demo?'Instrucción simulada.':'Instrucción guardada.'}
 }
 function borrador(r){
  const box=root.querySelector('#preview');
