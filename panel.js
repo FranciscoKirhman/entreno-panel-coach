@@ -135,8 +135,11 @@ function pintar(d,n,fecha){
  const total=revisiones.reduce((s,r)=>s+r.hallazgos.length,0);
  const plan=revisiones.map((r,i)=>'<details><summary>'+esc(r.dia.fecha)+' · '+esc(r.e.ejercicio)+'</summary><p>'+esc(prescripcion(r.e))+'</p>'+r.hallazgos.map(([k,v])=>'<p><b>'+esc(k)+'</b> · '+esc(v)+'</p>').join('')+(r.ficha?.pasos.length?'<h3>Técnica asociada</h3><ol>'+r.ficha.pasos.map(p=>'<li>'+esc(p)+'</li>').join('')+'</ol>':'')+'<button data-review="'+i+'">Preparar corrección</button> <button data-planificar="'+i+'">Planificar ajuste</button></details>').join('');
  const historial=sesiones.map(s=>'<details><summary>'+esc(s.fecha)+' · '+esc(s.titulo||'Sesión')+'</summary>'+(s.ejercicios||[]).map(e=>'<p><b>'+esc(e.ejercicio)+'</b><br>'+esc((e.series||[]).map(v=>[v.kg!=null?v.kg+' kg':null,v.reps!=null?v.reps+' reps':null,v.rir!=null?'RIR '+v.rir:null,v.seg!=null?v.seg+' s':null,v.m!=null?v.m+' m':null].filter(Boolean).join(' · ')).join(' / '))+(e.pedido?'<br>Planificado: '+esc(prescripcion(e.pedido)):'')+'</p>').join('')+'</details>').join('');
- vista(titulo()+'<button id="back">Volver a alumnos</button><h1>'+esc(d.alumno.nombre||n)+'</h1><div class="metrics">'+metric(asistencia.hechas==null?'Sin datos':asistencia.hechas+' / '+asistencia.planificadas,'Asistencia en 14 días')+metric(sesiones.length,'Sesiones disponibles')+metric(total,'Puntos de revisión')+'</div>'+(d.alertas||[]).map(x=>'<p>'+esc(x.texto)+'</p>').join('')+ '<section class="agenda"></section><section id="preview"></section><section id="progreso"></section><details><summary>Indicaciones para el coach</summary><section id="instrucciones"></section></details><details><summary>Plan y técnica</summary>'+(!demo&&!indice?'<p>Catálogo no disponible. Nombres y tutoriales pendientes de revisión.</p>':'')+(plan||'<p>Sin días planificados disponibles.</p>')+'</details><details><summary>Historial y actividad</summary>'+graficoActividad(actividad(sesiones),esc)+(historial||'<p>Sin sesiones disponibles.</p>')+'</details>');
+ vista(titulo()+'<button id="back">Volver a alumnos</button>'+(!demo?'<button id="estudio">Calendario y mesociclos</button>':'')+'<h1>'+esc(d.alumno.nombre||n)+'</h1><div class="metrics">'+metric(asistencia.hechas==null?'Sin datos':asistencia.hechas+' / '+asistencia.planificadas,'Asistencia en 14 días')+metric(sesiones.length,'Sesiones disponibles')+metric(total,'Puntos de revisión')+'</div>'+(d.alertas||[]).map(x=>'<p>'+esc(x.texto)+'</p>').join('')+ '<section class="agenda"></section><section id="preview"></section><section id="progreso"></section><details><summary>Indicaciones para el coach</summary><section id="instrucciones"></section></details><details><summary>Plan y técnica</summary>'+(!demo&&!indice?'<p>Catálogo no disponible. Nombres y tutoriales pendientes de revisión.</p>':'')+(plan||'<p>Sin días planificados disponibles.</p>')+'</details><details><summary>Historial y actividad</summary>'+graficoActividad(actividad(sesiones),esc)+(historial||'<p>Sin sesiones disponibles.</p>')+'</details>');
  root.querySelector('#back').onclick=lista;
+ if(!demo)root.querySelector('#estudio').onclick=()=>{
+   if(comprobarCuenta())location.assign('./estudio.html#'+encodeURIComponent(d.alumno.id));
+ };
  root.querySelector('#preview').oninput=()=>{
    const f=root.querySelector('#instrucciones form');
    if(!f.dataset.enviando && f.elements.alcance.value==='fecha'){
@@ -351,3 +354,4 @@ async function miCuenta(){
   })
  ]);
 }
+
