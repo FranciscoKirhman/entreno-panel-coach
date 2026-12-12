@@ -4,16 +4,39 @@ const volver = () => location.replace("./");
 async function abrir() {
   const id = location.hash.slice(1);
   if (!/^[a-f0-9-]{36}$/i.test(id)) return volver();
-  const nube = await import(base + "app/nube.js");
-  if (!await nube.iniciar() || !nube.conectado()) {
-    throw Error();
-  }
-  const uid = nube.usuarioId();
-  const activo = () => uid && nube.usuarioId() === uid && nube.conectado();
+  // Comparte la sesión de Entreno sin depender de una actualización del alumno.
+  const [{createClient}, {CONFIG}, perfiles] = await Promise.all([
+    import(base + 'app/vendor/supabase-2.118.0.js'),
+    import(base + 'app/config.js'),
+    import(base + 'nucleo/perfiles-prueba.js')
+  ]);
+  const clave = () => perfiles.claveSesionPerfilPrueba(
+    CONFIG.modoPrueba ? perfiles.perfilPruebaActivo(localStorage)?.id || null : null
+  );
+  const storageKey = clave();
+  const cliente = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
+    auth: {storageKey, persistSession:true, flowType:'pkce', detectSessionInUrl:false}
+  });
+  const {data:{session},error} = await cliente.auth.getSession();
+  if(error || !session)return volver();
+  const uid = session.user.id;
+  let vigente = true;
+  const activo = () => vigente && storageKey === clave();
   const salir = () => {
     document.body.replaceChildren();
     volver();
   };
+  cliente.auth.onAuthStateChange((_, sesion) => {
+    if(sesion?.user.id !== uid) { vigente=false; salir(); }
+  });
+  async function solicitar(datos) {
+    if(!activo()) throw Error();
+    const ruta = datos ? "entrenador" : "entrenador?estudio=1&alumno="+encodeURIComponent(id);
+    const opciones = datos ? {method:"POST", body:{accion:"reserva",alumno:id,datos}} : {method:"GET"};
+    const {data,error}=await cliente.functions.invoke(ruta,opciones);
+    if(error||!activo()||!data)throw Error();
+    return data;
+  }
   addEventListener("storage", () => {
     if (!activo()) salir();
   });
@@ -25,7 +48,7 @@ async function abrir() {
     if (!activo()) salir();
   }, 1000);
   const [r, ej, tec, m] = await Promise.all([
-    nube.estudioEntrenador ? nube.estudioEntrenador(id) : fichaCompatible(nube,id),
+    solicitar(),
     fetch(base + "contenido/ejercicios.json").then((r) => r.json()),
     fetch(base + "contenido/tecnica.json").then((r) => r.json()),
     import(base + "nucleo/maquinas.js"),
@@ -50,28 +73,14 @@ async function abrir() {
     cat,
     today: r.today,
     people: [{ ...r.person, name: r.nombre || "Alumno" }],
-  }, nube.reservaEntrenador ? async (datos) => {
+  }, async (datos) => {
     if (!activo()) return salir();
-    const res = await nube.reservaEntrenador(id, datos);
+    const res = await solicitar(datos);
     return res.texto + " · " + res.modelo +
       (res.costo_usd != null ? " · USD " + res.costo_usd : "");
-  } : null, volver);
-  if(r.parcial)document.querySelector("footer").prepend("Vista parcial del servidor actual. Sin bloque completo, preferencias ni pruebas de RIR. ");
+  }, volver);
 }
 abrir().catch(() => {
   document.querySelector("main").innerHTML =
     'No se pudo abrir el estudio. Verifica la cuenta y la versión del servidor. <a href="./">Volver al grupo</a>';
 });
-
-// Compatibilidad mientras siga publicada la versión anterior del cliente.
-async function fichaCompatible(nube,id){
- const d=await nube.panelEntrenador(id)
- if(d.alumno?.id!==id)throw Error()
- const past=(d.sesiones_recientes||[]).map(s=>({
-   f:s.fecha,t:'Sesión registrada',x:s.ejercicios.filter(e=>e.ejercicio_id).flatMap(e=>e.series.map(r=>[e.ejercicio_id,r.kg,r.reps,r.rir,e.pedido?.rir??null,null]))
- }))
- const plan=(d.proximos_dias||[]).filter(d=>!d.realizada&&!past.some(s=>s.f===d.fecha)).map(d=>({
-   f:d.fecha,t:d.foco||'Sesión',x:d.ejercicios.filter(e=>e.ejercicio_id).map(e=>[e.ejercicio_id,e.series,e.reps_min,e.reps_max,e.kg,e.rir])
- }))
- return {parcial:true,nombre:d.alumno.nombre,today:new Date().toLocaleDateString('sv-SE',{timeZone:'America/Santiago'}),person:{past,plan,well:[],checks:[],fav:[],avoid:[],parcial:true}}
-}
