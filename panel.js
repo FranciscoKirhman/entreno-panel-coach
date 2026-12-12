@@ -12,7 +12,7 @@ const alumnosDemo=[{alumno_id:'uno',apodo:'Alumno de muestra A'},{alumno_id:'dos
 const ejemplo={ejercicio:'Sentadilla con barra',ejercicio_id:'sentadilla_barra',series:3,reps_min:6,reps_max:8,rir:2};
 function muestra(id){
  const e=id==='uno'?ejemplo:{...ejemplo,ejercicio:'Sentadilla',reps_min:6};
- return {alumno:{id},sesiones_recientes:[1,4,7].map((dia,i)=>({fecha:mover(hoyChile(),-dia-(id==='dos'?1:0)),titulo:'Fuerza',ejercicios:[{ejercicio:e.ejercicio,ejercicio_id:e.ejercicio_id,pedido:{series:3,reps_min:6,reps_max:10},series:Array.from({length:i===2?2:3},()=>({kg:24-i*2,reps:10-i,rir:2}))}]})),proximos_dias:[{fecha:mover(hoyChile(),id==='uno'?1:2),foco:'Fuerza',ejercicios:[e]}],alertas:[],asistencia_14_dias:{hechas:2,planificadas:3}};
+ return {plan:{inicio:mover(hoyChile(),-10),semanas:4,semana_descarga:4,objetivo:"Fuerza"},alumno:{id},sesiones_recientes:[1,4,7].map((dia,i)=>({fecha:mover(hoyChile(),-dia-(id==='dos'?1:0)),titulo:'Fuerza',ejercicios:[{ejercicio:e.ejercicio,ejercicio_id:e.ejercicio_id,pedido:{series:3,reps_min:6,reps_max:10},series:Array.from({length:i===2?2:3},()=>({kg:24-i*2,reps:10-i,rir:2}))}]})),proximos_dias:[{fecha:mover(hoyChile(),id==='uno'?1:2),foco:'Fuerza',ejercicios:[e]}],alertas:[],asistencia_14_dias:{hechas:2,planificadas:3}};
 }
 function vista(html){generacion++; root.innerHTML=html; notice.textContent=''; salir.hidden=!acceso&&!demo;return generacion}
 function login(){
@@ -163,7 +163,7 @@ function instrucciones(d,n){
     if(!demo)await nube.dejarInstruccion({alumno:d.alumno.id,texto,alcance,fecha});
     if(turno!==generacion||!comprobarCuenta())return;
     d.instrucciones=[{texto,alcance,fecha},...instrucciones];instruccionesActualizadas(fecha);
-   }catch(e){if(turno===generacion){if(e.status===403 || e.status===401){errorVista(e,turno,lista);return}zona.textContent='No se pudo confirmar el resultado. Vuelve a abrir la ficha para revisar las instrucciones antes de reenviar.'}}
+   }catch(e){if(turno===generacion){if(e.status===403 || e.status===401){errorVista(e,turno,lista);return}zona.innerHTML='<button type="button">Volver a consultar la ficha</button>';zona.querySelector('button').onclick=()=>detalle(listado.findIndex(a=>a.alumno_id===d.alumno.id),fecha);zona.prepend('No se pudo confirmar el resultado. Vuelve a abrir la ficha para revisar las instrucciones antes de reenviar. ')}}
   };
  };
  function instruccionesActualizadas(fecha){pintar(d,n,fecha);notice.textContent=demo?'Instrucción simulada.':'Instrucción guardada.'}
@@ -331,6 +331,7 @@ async function miCuenta(){
    if(sesiones.length)progreso(resumen,caja.querySelector('.evolucion'),esc);
   }),
   seccion('#planPropio','Plan activo',()=>nube.cargarPlan(),(caja,plan)=>{
+   propia.d.plan=plan;
    propia.d.proximos_dias=(plan?.dias||[]).filter(d=>d.ejercicios?.length).map(d=>({
     fecha:d.fecha,foco:d.foco||d.tipo,ejercicios:d.ejercicios.map(e=>({...e,ejercicio:e.nombre||String(e.ejercicio_id||'Ejercicio').replaceAll('_',' '),kg:e.carga_kg}))
    }));

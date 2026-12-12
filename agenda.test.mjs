@@ -27,3 +27,10 @@ test('la vista de grupo abre la ficha correcta en la fecha seleccionada',()=>{
   assert.deepEqual(destino,['B','2026-12-09']);
   assert.match(caja.innerHTML,/Sin datos/);
 });
+
+import {semanasDelBloque} from './agenda.js';
+test('el bloque cruza de año, identifica descarga y omite calentamientos',()=>{
+ const d={plan:{inicio:'2026-12-28',semanas:2,semana_descarga:2},sesiones_recientes:[{fecha:'2027-01-03',ejercicios:[{series:[{tipo:'calentamiento'},{}]}]}],proximos_dias:[{fecha:'2027-01-05'}]};
+ const [a,b]=semanasDelBloque(d,'2027-01-04');
+ assert.equal(a.series,1);assert.ok(!a.actual&&b.actual&&b.descarga);assert.equal(b.fecha,'2027-01-05');
+});

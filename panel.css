@@ -34,3 +34,8 @@ header>div,.row>*,label,input,select,textarea,.barra meter{min-width:0}
  button.primary,.dias [aria-pressed=true]{background:#135937;color:white}
  :focus-visible{outline-color:#176038!important}
 }
+.ciclo{margin-top:1rem}
+.ciclo button{display:grid;width:100%;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:.3rem;margin-top:.45rem}
+.ciclo meter{width:100%;min-width:0}
+.ciclo small:last-child{grid-column:1/-1}
+.barra{grid-template-columns:auto minmax(0,1fr) auto}

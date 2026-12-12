@@ -29,7 +29,7 @@ export function agrupar(fichas){
 export function agenda(caja,fichas,esc,prescripcion,accion,inicial,grupo=false){
   const hoy=hoyChile(), datos=agrupar(fichas);
   const fechas=[...datos.keys()].sort();
-  const proxima=fechas.find(f=>f>=hoy && datos.get(f).some(e=>e.tipo==='Plan'));
+  const proxima=fechas.find(f=>f>=hoy && datos.get(f).some(e=>e.tipo==='Plan' && !e.item.realizada));
   const ultima=fechas.filter(f=>datos.get(f).some(e=>e.tipo==='Registro')).at(-1);
   const formato=(f,op)=>fecha(f).toLocaleDateString('es-CL',{timeZone:'UTC',...op});
   function pintar(f){
@@ -53,7 +53,7 @@ export function agenda(caja,fichas,esc,prescripcion,accion,inicial,grupo=false){
             (e.pedido?'<br>Meta · '+esc(prescripcion(e.pedido)):'')+
             (tipo==='Plan'&&accion&&!grupo&&f>=hoy?'<br>'+boton('Ajustar',a,e):'')+'</p>';
         }).join('');
-        return '<section><strong><i class="'+tipo+'"></i> '+tipo+'</strong> · '+esc(s.titulo||s.foco||s.texto||'Sesión')+ejercicios+
+        return '<section><strong><i class="'+tipo+'"></i> '+tipo+'</strong> · '+esc(s.titulo||s.foco||s.texto||'Sesión')+(s.opcional?' · Opcional':'')+ejercicios+
           (s.saltados?.length?'<small>Sin registrar · '+esc(s.saltados.join(', '))+'</small>':'')+'</section>';
       }).join('');
       return '<article><h3>'+esc(a.nombre)+'</h3>'+(bloques||'<p>Sin datos para esta fecha</p>')+
@@ -63,7 +63,7 @@ export function agenda(caja,fichas,esc,prescripcion,accion,inicial,grupo=false){
       '<div class="dias">'+['L','M','X','J','V','S','D'].map(x=>'<b>'+x+'</b>').join('')+'<span></span>'.repeat(margen)+celdas.join('')+'</div>'+
       '<div class="clave"><span><i class="Registro"></i> Registro</span><span><i class="Plan"></i> Plan</span><span><i class="Indicación"></i> Indicación</span></div>'+
       '<div class="atajos"><button data-salto="'+hoy+'">Hoy</button>'+(ultima?'<button data-salto="'+ultima+'">Última sesión</button>':'')+(proxima?'<button data-salto="'+proxima+'">Próximo plan</button>':'')+'</div>'+
-      '<small>'+(accion?'Por ficha se muestran hasta 8 sesiones recientes y 7 días de plan. ':'Solo datos sincronizados de tu cuenta. ')+'Un día vacío no indica inasistencia.</small></div>'+
+      '<small>'+(fichas.every(a=>a.d.semanas_historial===12)?'Hasta 96 sesiones de 12 semanas y el plan activo desde hoy. ':accion?'La ficha puede estar limitada a 8 sesiones y 7 días de plan. ':'Solo datos sincronizados disponibles. ')+'Un día vacío no indica inasistencia.</small>'+(!grupo&&fichas.length?bloque(fichas[0].d,hoy,esc):'')+'</div>'+
       '<div class="detalle" aria-live="polite"><h2>'+formato(f,{weekday:'long',day:'numeric',month:'long'})+'</h2>'+detalle+'</div>';
     caja.querySelectorAll('[data-dia],[data-salto]').forEach(b=>b.onclick=()=>{
       const siguiente=b.dataset.dia||b.dataset.salto;
@@ -73,4 +73,27 @@ export function agenda(caja,fichas,esc,prescripcion,accion,inicial,grupo=false){
     caja.querySelectorAll('[data-elegir]').forEach(b=>b.onclick=acciones[b.dataset.elegir]);
   }
   pintar(inicial||proxima||ultima||hoy);
+}
+
+export function semanasDelBloque(d,hoy){
+  const p=d.plan;
+  if(!p?.inicio || !Number.isInteger(p.semanas) || p.semanas<1 || p.semanas>52)return [];
+  return Array.from({length:p.semanas},(_,i)=>{
+    const inicio=mover(p.inicio,i*7),fin=mover(inicio,6);
+    const dentro=x=>x.fecha>=inicio&&x.fecha<=fin;
+    const registros=(d.sesiones_recientes||[]).filter(dentro);
+    const futuras=(d.proximos_dias||[]).filter(x=>dentro(x)&&x.fecha>=hoy&&!x.realizada);
+    const series=registros.reduce((n,s)=>n+(s.ejercicios||[]).reduce((a,e)=>a+(e.series||[]).filter(v=>v.tipo!=='calentamiento').length,0),0);
+    return {inicio,fin,actual:inicio<=hoy&&fin>=hoy,descarga:p.semana_descarga===i+1,
+      fecha:futuras[0]?.fecha||registros.at(-1)?.fecha||inicio,series,registros:registros.length,futuras:futuras.length};
+  });
+}
+function bloque(d,hoy,esc){
+  const semanas=semanasDelBloque(d,hoy);
+  if(!semanas.length)return '<p>Sin fechas de mesociclo disponibles.</p>';
+  const max=Math.max(1,...semanas.map(s=>s.series));
+  return '<details open class="ciclo"><summary>Mesociclo · '+esc(d.plan.objetivo||'Plan activo')+'</summary>'+
+    semanas.map((s,i)=>'<button data-salto="'+s.fecha+'"><b>Semana '+(i+1)+(s.actual?' · Actual':'')+(s.descarga?' · Descarga':'')+'</b><small>'+s.inicio.slice(8)+'/'+s.inicio.slice(5,7)+' al '+s.fin.slice(8)+'/'+s.fin.slice(5,7)+'</small>'+
+      (s.registros?'<meter min="0" max="'+max+'" value="'+s.series+'"></meter><small>'+s.registros+' ses. · '+s.series+' series</small>':'')+
+      (s.futuras?'<small>Plan desde hoy · '+s.futuras+'</small>':'')+'</button>').join('')+'</details>';
 }
