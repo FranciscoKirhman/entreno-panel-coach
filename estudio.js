@@ -70,7 +70,7 @@ export function estudio({ today, people, cat }, ask, exit) {
   const past = (f) => p.past.find((d) => d.f === f),
     future = (f) => p.plan.find((d) => d.f === f),
     first = () => p.plan.slice().sort((a, b) => a.f.localeCompare(b.f))[0],
-    isMachine = (e) => cat[e]?.m,
+    isMachine = (e) => !p.parcial && cat[e]?.m,
     gear = (x) => x[5] || 1;
   const entries = (e) =>
     p.past.flatMap((d) =>
@@ -134,7 +134,7 @@ export function estudio({ today, people, cat }, ask, exit) {
       : flash
       ? esc(flash) + btn("dismiss", "Listo")
       : "";
-    $("main").innerHTML = '<div class="row"><h1>' + esc(p.name) + " · " +
+    $("main").innerHTML = (p.parcial ? '<p class="hint">Vista parcial · El servidor aún no informa máquinas, favoritos ni mesociclos completos. Confirma el equipo antes de comparar.</p>' : '') + '<div class="row"><h1>' + esc(p.name) + " · " +
       ["Calendario", "Mesociclos", "Ejercicios", "Guía del entrenador"][tab] +
       '</h1><div class="tools">' +
       btn("log", "Borradores (" + undo.length + ")") +
@@ -480,6 +480,7 @@ export function estudio({ today, people, cat }, ask, exit) {
       checks() + signal() + "</div></div>";
   }
   function stats(e) {
+    if (p.parcial && cat[e]?.m) return "<small>Equipo por confirmar</small>";
     let rows = entries(e), machines = uniq(rows.map((r) => gear(r.x)));
     if (!rows.length) return "<small>Sin series registradas</small>";
     return machines.map((g) => {

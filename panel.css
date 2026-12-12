@@ -47,3 +47,12 @@ main,.card,.metric,.mes,.detalle,.ciclo button{min-width:0;overflow-wrap:anywher
 summary{font-weight:650;padding:4px 0}
 @media(max-width:480px){.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .metric{padding:9px;font-size:.83rem}.metric b{font-size:1.14rem}header span{display:block;margin:0}main{padding-top:12px}}
+
+.ingreso{max-width:450px;margin:2vh auto;padding:clamp(16px,5vw,34px);background:#192720;border:1px solid #354b40;border-radius:22px}
+.ingreso small{color:#ade7c2;font-weight:700}
+.ingreso button{display:block;width:100%;min-height:48px;margin:12px 0}
+.ingreso details{margin-top:24px}
+.ingreso #demo{background:transparent;border:0;color:#afe5be}
+#notice{text-align:center;padding-bottom:env(safe-area-inset-bottom)}
+header,main,button,p,details{overflow-wrap:anywhere}
+@media(max-width:480px){header span{display:block;margin:0;font-size:14px}header{align-items:center;padding:14px 0}main{padding-top:12px}input,select,textarea{font-size:16px}button{min-height:44px}}

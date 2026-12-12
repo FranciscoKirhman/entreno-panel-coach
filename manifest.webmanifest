@@ -1,0 +1,23 @@
+{
+  "id": "./",
+  "name": "Entreno · Entrenador",
+  "short_name": "Entrenador",
+  "lang": "es-CL",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#111814",
+  "background_color": "#111814",
+  "icons": [
+    {
+      "src": "https://franciscokirhman.github.io/entreno-beta/app/iconos/icono-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "https://franciscokirhman.github.io/entreno-beta/app/iconos/icono-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ]
+}

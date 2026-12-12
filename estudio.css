@@ -400,3 +400,5 @@ input {
 .day.chosen small {
   color: white;
 }
+
+@media(max-width:480px){header{justify-content:space-between}header button{min-height:44px}header strong{font-size:18px}header select{font-size:16px}main{overflow-wrap:anywhere}.grid{gap:3px}.day{min-width:0}.line .info{min-width:0}.week input,form select{font-size:16px}.pair{grid-template-columns:1fr}.chart{max-width:100%}}

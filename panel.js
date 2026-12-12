@@ -23,28 +23,52 @@ function abrirDemo(){
   agenda(root.querySelector('.agenda'),fichas,esc,prescripcion,(a,f)=>detalle(a.i,f),hoy,true);
 }
 function vista(html){generacion++; root.innerHTML=html; notice.textContent=''; salir.hidden=!acceso&&!demo;return generacion}
+let arranque;
+async function conectar(){
+ nube ||= await import(appEntreno+'nube.js');
+ if(!arranque)arranque=nube.iniciar().catch(e=>{arranque=null;throw e});
+ if(!await arranque){arranque=null;throw Error('Sin conexión')}
+ return nube;
+}
 function login(){
  simuladas.clear();acceso=null;demo=false;listado=[];revisados.clear();clearInterval(temporizador);
- vista('<h1>Panel del entrenador</h1><p>Usa la cuenta que ya tienes abierta en Entreno en este navegador.</p><button class="primary" id="continuar">Continuar con mi cuenta Entreno</button><p><a href="'+appEntreno+'" target="_blank" rel="noopener">Abrir mi cuenta en Entreno</a></p><button id="demo">Explorar con datos ficticios</button>');
- root.querySelector('#demo').onclick=abrirDemo;
- root.querySelector('#continuar').onclick=async ev=>{
-  const b=ev.currentTarget, turno=generacion;b.disabled=true;
+ vista('<section class="ingreso"><small>ENTRENO　/　ENTRENADOR</small><h1>Tu grupo</h1><p>Entra con la cuenta de Google que ya tiene a tus alumnos vinculados.</p><button class="primary" id="google">Continuar con Google</button><button id="continuar">Usar sesión abierta de Entreno</button><details><summary>Instalar en el iPhone</summary><p>Abre esta página en Safari. En Compartir elige Agregar a inicio, activa Abrir como app web y toca Agregar. Entra desde el nuevo ícono.</p></details><p><a href="'+appEntreno+'" rel="noopener">Abrir Entreno</a></p><button id="demo">Ver demostración sin cuenta</button></section>');
+ const botones=root.querySelectorAll('button');
+ const entrar=async google=>{
+  const turno=generacion;
+  botones.forEach(b=>b.disabled=true);
+  notice.textContent=google?'Preparando Google…':'Comprobando la sesión…';
   try{
-   nube ||= await import(appEntreno+'nube.js');
-   const ok=await nube.iniciar();
+   const cliente=await conectar();
    if(turno!==generacion)return;
-   if(!ok || !nube.conectado()){notice.textContent='Abre tu cuenta en Entreno en este navegador y vuelve a continuar.';return}
-   acceso={uid:nube.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);
-   if(new URLSearchParams(location.search).get("vista")==="mi-cuenta")await miCuenta();else await lista();
-  }catch{if(turno===generacion)notice.textContent='No se pudo abrir la sesión de Entreno. Vuelve a intentar.'}
-  finally{b.disabled=false}
+   if(google){
+    if(!(await cliente.proveedoresDisponibles()).google)throw Error('Proveedor');
+    if(turno===generacion)await cliente.entrarCon('google');
+    return;
+   }
+   if(!cliente.conectado()){notice.textContent='No hay sesión abierta. Toca Continuar con Google.';return}
+   acceso={uid:cliente.usuarioId()};temporizador=setInterval(comprobarCuenta,1000);
+   if(new URLSearchParams(location.search).get('vista')==='mi-cuenta')await miCuenta();else await lista();
+  }catch(e){
+   if(turno===generacion)notice.textContent=e.code==='acceso_retornado_fallido'?'No se completó el acceso. Intenta de nuevo en esta misma ventana.':'No se pudo iniciar sesión. Comprueba la conexión o abre Entreno para ingresar.';
+  }finally{botones.forEach(b=>b.disabled=false)}
  };
+ root.querySelector('#demo').onclick=abrirDemo;
+ root.querySelector('#google').onclick=()=>entrar(true);
+ root.querySelector('#continuar').onclick=()=>entrar(false);
+ const query=new URLSearchParams(location.search);
+ if(query.has('code')||query.has('error')||new URLSearchParams(location.hash.slice(1)).has('error'))entrar(false);
 }
 function comprobarCuenta(){
  if(acceso && nube?.usuarioId()!==acceso.uid){login();return false}
  return true;
 }
-salir.onclick=login;
+salir.onclick=async()=>{
+ if(!acceso||!confirm('¿Cerrar la sesión de Entreno? También afecta a la app de alumnos que usa esta cuenta.')){if(!acceso)login();return}
+ const cliente=nube;
+ login();
+ try{await cliente.salir()}catch{notice.textContent='No se pudo cerrar la sesión en el servidor. Vuelve a intentarlo.'}
+};
 window.addEventListener('pagehide',login);
 window.addEventListener('storage',ev=>{if(acceso && (ev.key===null || ev.key.includes('perfil') || ev.key.startsWith('entreno-sesion') && !ev.newValue))login()});
 async function vinculos(){
@@ -69,6 +93,7 @@ async function lista(){
   vista(titulo()+'<h1>Alumnos vinculados</h1><p>'+filas.length+' vínculos activos</p>'+(acceso?'<p>Cuenta Entreno · '+esc(nube.correo())+'</p>':'')+(revisados.size?'<h2>Distribución del grupo revisado</h2><p>'+revisados.size+' de '+filas.length+' alumnos · últimas sesiones disponibles por ficha abierta en esta visita.</p>'+graficoActividad(totales,esc):'')+filas.map((a,i)=>'<article class="card row"><h3>'+esc(nombre(a,i))+'</h3><button data-i="'+i+'">Revisar ficha</button></article>').join('')+(!filas.length?'<p>Entreno devolvió una lista vacía para la cuenta indicada arriba. Puedes contrastarla en Perfil → Entrenador → Soy entrenador.</p>':'')+'<button id="refresh">Actualizar vínculos</button>'+(filas.length?'<p><button id="grupo">Ver actividad de todo el grupo</button></p><section id="actividadGrupo" aria-live="polite"></section>':'' ));
   root.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>detalle(Number(b.dataset.i)));
   root.querySelector('#refresh').onclick=lista;
+  if(!filas.length)root.querySelector('h1').insertAdjacentHTML('afterend','<p>Esta cuenta no tiene alumnos vinculados. Si ya los tenías, revisa el correo y elige la cuenta correcta en Google.</p>');
   if(acceso){
    const b=document.createElement('button');b.className='primary';b.textContent='Mi historial y mi plan';b.onclick=miCuenta;
    root.querySelector('h1').after(b);gestionarVinculos(activos);
@@ -250,7 +275,7 @@ function borrador(r){
  f.onsubmit=ev=>{ev.preventDefault();const antes={Reglas:prescripcion(r.e),Nombre:r.e.ejercicio,Tutorial:r.ficha?.pasos.join(' ')||'Sin pasos disponibles'};
  diff.innerHTML='<div class="card"><h3>Vista previa · '+esc(f.elements.tipo.value)+'</h3><p>Actual</p><pre>'+esc(antes[f.elements.tipo.value])+'</pre><p>Propuesto</p><pre>'+esc(f.elements.cambio.value)+'</pre><small>Borrador local. Se descarta al salir de esta ficha.</small></div>'};
 }
-if(new URLSearchParams(location.search).get('vista')==='demo')abrirDemo();else login();
+if(!new URLSearchParams(location.search).has('code')&&new URLSearchParams(location.search).get('vista')==='demo')abrirDemo();else login();
 
 function gestionarVinculos(activos){
  const zona=document.createElement('section');
