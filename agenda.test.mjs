@@ -34,3 +34,26 @@ test('el bloque cruza de año, identifica descarga y omite calentamientos',()=>{
  const [a,b]=semanasDelBloque(d,'2027-01-04');
  assert.equal(a.series,1);assert.ok(!a.actual&&b.actual&&b.descarga);assert.equal(b.fecha,'2027-01-05');
 });
+
+import {alumnosDemo,muestra,portada} from './demo.js';
+import {progreso} from './graficos.js';
+test('el grupo de demostración abre con datos y la próxima sesión',()=>{
+ const hoy='2026-12-12';
+ const fichas=alumnosDemo.map((a,i)=>({i,nombre:a.apodo,d:muestra(a.alumno_id,hoy)}));
+ const resumen=portada(fichas,hoy,String);
+ assert.match(resumen,/8 de 10/);
+ assert.match(resumen,/80%/);
+ assert.match(resumen,/Hoy · Espalda/);
+ assert.match(resumen,/Mañana · Piernas/);
+ assert.equal(semanasDelBloque(fichas[0].d,hoy)[1].actual,true);
+});
+test('los calentamientos no cambian la comparación de cargas',()=>{
+ const caja={value:0,querySelector:()=>caja};
+ const d=muestra('uno','2026-12-12');
+ d.sesiones_recientes.unshift({fecha:'2026-12-12',ejercicios:[{ejercicio_id:'sentadilla_barra',series:[{tipo:'calentamiento',kg:10}]}]});
+ progreso(d.sesiones_recientes,caja,String);
+ assert.match(caja.innerHTML,/\+6 kg/);
+});
+test('una fecha inválida no entra al calendario',()=>{
+ assert.equal(agrupar([{d:{sesiones_recientes:[{fecha:'sin fecha'}]}}]).size,0);
+});

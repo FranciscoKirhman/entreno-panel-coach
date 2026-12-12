@@ -39,3 +39,11 @@ header>div,.row>*,label,input,select,textarea,.barra meter{min-width:0}
 .ciclo meter{width:100%;min-width:0}
 .ciclo small:last-child{grid-column:1/-1}
 .barra{grid-template-columns:auto minmax(0,1fr) auto}
+
+.alumnos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px}
+.alumnos progress{width:100%;height:14px;accent-color:#268658}
+.alumnos button{width:100%;font-weight:600}
+main,.card,.metric,.mes,.detalle,.ciclo button{min-width:0;overflow-wrap:anywhere}
+summary{font-weight:650;padding:4px 0}
+@media(max-width:480px){.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.metric{padding:9px;font-size:.83rem}.metric b{font-size:1.14rem}header span{display:block;margin:0}main{padding-top:12px}}

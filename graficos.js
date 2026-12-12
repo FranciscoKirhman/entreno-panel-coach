@@ -22,8 +22,10 @@ export function progreso(sesiones, destino, esc) {
   for(const sesion of [...sesiones].sort((a,b)=>a.fecha.localeCompare(b.fecha))) {
     for(const e of sesion.ejercicios||[]) {
       const id=e.ejercicio_id || e.ejercicio;
-      if(!ejercicios.has(id)) ejercicios.set(id,{nombre:e.ejercicio, filas:[]});
+      
       const series=(e.series||[]).filter(s=>s.tipo!=='calentamiento'), pesos=series.map(s=>s.kg).filter(Number.isFinite);
+      if(!series.length) continue;
+      if(!ejercicios.has(id)) ejercicios.set(id,{nombre:e.ejercicio, filas:[]});
       ejercicios.get(id).filas.push({fecha:sesion.fecha,kg:pesos.length?Math.max(...pesos):null,series:series.length,
         reps:series.length && series.every(s=>Number.isFinite(s.reps))?series.reduce((a,s)=>a+s.reps,0):null,
         meta:e.pedido?.series, min:e.pedido?.reps_min, max:e.pedido?.reps_max});
@@ -34,11 +36,19 @@ export function progreso(sesiones, destino, esc) {
   destino.innerHTML='<h2>Evolución por ejercicio</h2><label>Ejercicio<select>'+opciones.map((e,i)=>'<option value="'+i+'">'+esc(e.nombre)+'</option>').join('')+'</select></label><div class="resultado"></div>';
   const selector=destino.querySelector('select');
   function pintar(){
-    const filas=opciones[Number(selector.value)].filas, fechas=filas.map(f=>f.fecha);
+    const todas=opciones[Number(selector.value)].filas;
+    const filas=todas.slice(-8), fechas=filas.map(f=>f.fecha.slice(5).split('-').reverse().join('/') );
     const conCarga=filas.filter(f=>f.kg!=null);
     const delta=conCarga.length>1?Math.round((conCarga.at(-1).kg-conCarga[0].kg)*100)/100:null;
-    const cambio=delta==null?'Faltan dos registros de carga para comparar.':'Cambio en carga máxima entre '+esc(conCarga[0].fecha)+' y '+esc(conCarga.at(-1).fecha)+' · '+(delta>0?'+':'')+delta+' kg. Compara también repeticiones y esfuerzo.';
-    destino.querySelector('.resultado').innerHTML='<p>'+cambio+'</p>'+barras('Carga máxima registrada (kg)',fechas,filas.map(f=>f.kg),esc)+barras('Repeticiones realizadas en total',fechas,filas.map(f=>f.reps),esc)+barras('Series realizadas',fechas,filas.map(f=>f.series),esc)+'<section class="card"><h3>Prescripción por sesión</h3>'+filas.map(f=>'<p>'+esc(f.fecha)+' · '+(f.meta==null?'Sin prescripción disponible':esc(f.meta)+' series · '+esc(f.min??'?')+' a '+esc(f.max??'?')+' repeticiones por serie')+'</p>').join('')+'</section>';
+    const cambio=!conCarga.length?'':delta==null?'Se necesitan dos registros de carga para comparar.':'Cambio en carga máxima entre '+esc(conCarga[0].fecha)+' y '+esc(conCarga.at(-1).fecha)+' · '+(delta>0?'+':'')+delta+' kg. Compara también repeticiones y esfuerzo.';
+    const grafico=(nombre,clave)=>barras(nombre,fechas,filas.map(f=>f[clave]),esc);
+    destino.querySelector('.resultado').innerHTML=
+      (todas.length>8?'<small>Últimas 8 de '+todas.length+' sesiones</small>':'')+
+      (conCarga.length?'<p>'+cambio+'</p>'+grafico('Carga máxima (kg)','kg'):'')+
+      (filas.some(f=>f.reps!=null)?grafico('Repeticiones totales','reps'):'')+
+      grafico('Series de trabajo','series')+
+      '<details><summary>Metas por sesión</summary>'+filas.map(f=>'<p>'+esc(f.fecha)+' · '+
+        (f.meta==null?'Sin meta':esc(f.meta)+' series'+(f.min==null?'':' · '+esc(f.min)+' a '+esc(f.max??f.min)+' repeticiones'))+'</p>').join('')+'</details>';
   }
   selector.onchange=pintar;pintar();
 }
