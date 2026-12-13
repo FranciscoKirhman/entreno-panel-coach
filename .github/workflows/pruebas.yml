@@ -1,0 +1,24 @@
+# Pruebas que corren solas en cada push y en cada pull request: la sintaxis de cada módulo y las pruebas de la agenda
+# y de la demostración. No publica nada.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  panel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sintaxis de los módulos
+        run: for f in *.js *.mjs; do node --check "$f"; done
+      - name: Pruebas
+        run: node --test *.test.mjs

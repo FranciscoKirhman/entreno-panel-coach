@@ -4,37 +4,20 @@ const volver = () => location.replace("./");
 async function abrir() {
   const id = location.hash.slice(1);
   if (!/^[a-f0-9-]{36}$/i.test(id)) return volver();
-  // Comparte la sesión de Entreno sin depender de una actualización del alumno.
-  const [{createClient}, {CONFIG}, perfiles] = await Promise.all([
-    import(base + 'app/vendor/supabase-2.118.0.js'),
-    import(base + 'app/config.js'),
-    import(base + 'nucleo/perfiles-prueba.js')
-  ]);
-  const clave = () => perfiles.claveSesionPerfilPrueba(
-    CONFIG.modoPrueba ? perfiles.perfilPruebaActivo(localStorage)?.id || null : null
-  );
-  const storageKey = clave();
-  const cliente = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
-    auth: {storageKey, persistSession:true, flowType:'pkce', detectSessionInUrl:false}
-  });
-  const {data:{session},error} = await cliente.auth.getSession();
-  if(error || !session)return volver();
-  const uid = session.user.id;
-  let vigente = true;
-  const activo = () => vigente && storageKey === clave();
+  // La sesión, la cuenta vigente y las llamadas al servidor van por nube.js, el mismo módulo que usa el panel. Así el
+  // estudio no depende de cómo Entreno guarda la sesión en el teléfono.
+  const nube = await import(base + "app/nube.js");
+  if (!(await nube.iniciar()) || !nube.usuarioId()) return volver();
+  const uid = nube.usuarioId();
+  const activo = () => nube.usuarioId() === uid;
   const salir = () => {
     document.body.replaceChildren();
     volver();
   };
-  cliente.auth.onAuthStateChange((_, sesion) => {
-    if(sesion?.user.id !== uid) { vigente=false; salir(); }
-  });
   async function solicitar(datos) {
     if(!activo()) throw Error();
-    const ruta = datos ? "entrenador" : "entrenador?estudio=1&alumno="+encodeURIComponent(id);
-    const opciones = datos ? {method:"POST", body:{accion:"reserva",alumno:id,datos}} : {method:"GET"};
-    const {data,error}=await cliente.functions.invoke(ruta,opciones);
-    if(error||!activo()||!data)throw Error();
+    const data = datos ? await nube.reservaEntrenador(id, datos) : await nube.estudioEntrenador(id);
+    if(!activo()||!data)throw Error();
     return data;
   }
   addEventListener("storage", () => {
